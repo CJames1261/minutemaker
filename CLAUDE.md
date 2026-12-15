@@ -18,7 +18,10 @@ minutemaker extract   → Claude (Haiku) pulls out projects, goals, owners, due 
 goals.json (local source of truth, merged across meetings)
         │  owner reviews changes (dry run by default)
         ▼
-minutemaker publish   → Google Sheet  → (optional) Looker Studio dashboard for leadership
+minutemaker publish   → Google Sheet  → (optional) Looker Studio dashboard
+        │
+        ▼
+minutemaker dashboard → stakeholder dashboard (single self-contained HTML page) for leadership
 ```
 
 The repo is **public and meant for other people to download and use**, so everything must be configurable, documented, and free of the owner's personal data.
@@ -32,6 +35,7 @@ The repo is **public and meant for other people to download and use**, so everyt
 - **Validation:** `pydantic` models for every LLM output
 - **Google Sheets:** `gspread` + `google-auth` with a service account
 - **Config:** `config.toml` for settings, `.env` for secrets (`python-dotenv`)
+- **Dashboard:** `jinja2` renders one self-contained HTML file (inline CSS and vanilla JS, no external scripts, fonts, or CDNs)
 - **Quality:** `pytest`, `ruff` (lint + format)
 
 The owner develops on **Windows** in VS Code. Give PowerShell commands in docs, and use `pathlib` everywhere — never hard-code `/` or `\` separators.
@@ -68,6 +72,7 @@ Verified against Meetily commit `2166bc6` (Nov 2026). **Meetily can change its s
 9. **Merging is idempotent.** Re-running on the same meeting must not create duplicate goals. Match goals on a stable key (project + normalized goal text), update changed fields, and record history (old due date → new due date) instead of overwriting silently.
 
 ### Privacy
+- **The stakeholder dashboard contains company goals and dates. Never publish it anywhere public** — not GitHub Pages on this public repo, not a public gist or site. Generated dashboards go in a gitignored `output/` folder. Only document hosting options that keep it inside the company (internal web server, SharePoint/Google Drive file shared with specific people, or GitHub Pages from a separate *private* repo on a plan that supports it), and ask the owner before setting any of them up.
 10. Sending notes to the Claude API sends them to Anthropic. The README must say so plainly, and the Ollama option must be documented for users whose company doesn't allow it.
 11. Send the LLM only what it needs (summary + typed notes for one meeting) — never the whole database.
 
@@ -95,7 +100,7 @@ Do not start writing code for that phase until the owner confirms. When an xhigh
 ### Phase 0 — Scaffold  `effort: high`
 - [ ] `pyproject.toml` (name `minutemaker`, Python ≥3.11, deps above, `minutemaker` console script)
 - [ ] Package layout: `src/minutemaker/` with `cli.py`, `config.py`, `meetily.py`, `extract.py`, `models.py`, `store.py`, `publish/sheets.py`
-- [ ] `LICENSE` (MIT, owner's name), `.gitignore` (Python, `.env`, `*.sqlite`, `*.db`, `goals.json`, `credentials/`), `.env.example`, `config.example.toml`
+- [ ] `LICENSE` (MIT, owner's name), `.gitignore` (Python, `.env`, `*.sqlite`, `*.db`, `goals.json`, `credentials/`, `output/`), `.env.example`, `config.example.toml`
 - [ ] `ruff` + `pytest` configured; `minutemaker --help` runs
 
 ### Phase 1 — Read Meetily (read-only)  `effort: high`
@@ -127,6 +132,23 @@ Do not start writing code for that phase until the owner confirms. When an xhigh
 - [ ] Example screenshots use fake data only
 - [ ] Tag `v0.1.0`
 
+### Phase 6 — Stakeholder dashboard (GUI for leadership)  `effort: high`
+
+Goal: a real visual interface that stakeholders and leaders can open in a browser — no Python, no spreadsheet skills, no login to the owner's tools. It reads `goals.json` (the same data that feeds the Google Sheet) and works offline as a single file.
+
+- [ ] `minutemaker dashboard` renders `output/dashboard.html` from `goals.json` with a `jinja2` template in `src/minutemaker/dashboard/`; `--open` opens it in the default browser
+- [ ] Self-contained: all CSS and JS inline, no network requests, opens from a file share or email attachment
+- [ ] Header: project name (configurable title), "last updated" timestamp, and counts — total goals, on track, due in the next 14 days, overdue, done
+- [ ] **Project cards**: one card per project with its goals, owner, due date, status badge, and a progress bar (share of goals done)
+- [ ] **Timeline view**: goals plotted by due date with a "today" marker; overdue items in red; goals with no due date listed separately as "No date set" (never placed on a guessed date)
+- [ ] **Filters and search**: by project, owner, status, and date range; text search across goals
+- [ ] **What changed**: a panel listing changes since the previous dashboard run (new goals, moved dates with old → new, status changes), built from the store's history
+- [ ] Each goal shows its source meeting date and supporting quote on click/expand, so leaders can see where a commitment came from
+- [ ] Accessible and printable: readable on a laptop and a phone, keyboard navigable, sufficient color contrast (don't rely on color alone for status), and a clean print/PDF layout for leaders who want a one-pager
+- [ ] Optional `minutemaker sync --dashboard` regenerates the dashboard after syncing (still never publishes anything externally on its own)
+- [ ] Tests: renders with the fixture data; empty state (no goals yet); goals with no due date; overdue calculation; the output contains no `<script src=` or external URLs
+- [ ] README section: how to generate the dashboard, screenshots using fake data only, and safe ways to share it inside the company (see the Privacy guardrail)
+
 ## Commands (PowerShell)
 
 ```powershell
@@ -142,6 +164,7 @@ minutemaker extract <meeting_id>
 minutemaker sync
 minutemaker publish          # dry run
 minutemaker publish --apply  # writes to Google Sheets
+minutemaker dashboard --open # builds output/dashboard.html and opens it
 ```
 
 ## Definition of done (every change)
