@@ -95,7 +95,10 @@ Verified against Meetily commit `2166bc6` (Nov 2026). **Meetily can change its s
 8. **Publishing is dry-run by default.** `minutemaker publish` shows a diff (added / changed / removed rows) and only writes to Google Sheets with `--apply`. Never auto-publish from a scheduled job unless the owner explicitly configures it.
 9. **Merging is idempotent.** Re-running on the same meeting must not create duplicate goals. Match goals on a stable key (project + normalized goal text), update changed fields, and record history (old due date → new due date) instead of overwriting silently.
 
-### Local-first (Ollama)
+### Local-first (Ollama) — the owner's data must never leave this machine
+- **Claude Code (you) must never read the owner's real meeting content.** Claude Code runs on a cloud model, so anything you read is sent off the machine. Against the real Meetily database you may only inspect the *structure*: table and column names via `PRAGMA table_info(...)` and row counts. Never `SELECT` titles, summaries, notes, or transcripts from it, never print them, and never run `minutemaker` commands that display real content (`meetings show`, `extract`, `review`, `dashboard`) on the real database inside this session. For all development and testing use `samples/make_sample_meetily_db.py` (5 fake meetings) or the test fixtures. When the owner wants to try their real data, give them the command to run themselves in their own terminal.
+- **Ollama must be local.** Default endpoint `http://localhost:11434`. If the configured endpoint isn't localhost/127.0.0.1, or the model name ends in `-cloud` / `:cloud` (Ollama cloud models run on ollama.com), refuse to run unless `allow_remote_llm = true` is set in `config.toml`, and explain why.
+- **Google Sheets is optional and off by default** (`[sheets] enabled = false`). It's the only feature that sends data off the machine. The dashboard (Phase 6) works with no network at all and is the primary leadership view.
 - Ollama is the default provider. A fresh install with only Meetily + Ollama + Python must run `sync`, `review`, `publish` and `dashboard` with **no API key and no cloud calls** (Google Sheets publishing is the only optional network step).
 - Use Ollama's structured outputs (pass the pydantic model's JSON schema as `format`) so local models return valid JSON, and keep temperature at 0 for extraction. The same pydantic validation and retry-once rule applies to both providers.
 - Local models are smaller: keep prompts short and explicit, send one meeting at a time, and if a meeting summary is long, process it in sections and merge the results.
@@ -139,7 +142,8 @@ Do not start writing code for that phase until the owner confirms. When an xhigh
 - [ ] `config.py`: load `config.toml` + `.env`; resolve the Meetily DB path (config → OS default → clear error)
 - [ ] `meetily.py`: read-only connection; `list_meetings(since=...)`; `get_meeting_content(meeting_id)` returning title, date, summary, typed notes
 - [ ] `minutemaker meetings list` and `minutemaker meetings show <id>` commands
-- [ ] Fixture DB builder in `tests/fixtures/` mirroring the schema above with fake meetings; tests for reading, missing summary, and missing DB
+- [ ] Fixture DB builder in `tests/fixtures/` mirroring the schema above with fake meetings (reuse or import `samples/make_sample_meetily_db.py`); tests for reading, missing summary, and missing DB
+- [ ] Confirm the real DB's *structure only* (see the Local-first guardrail) matches; the owner has a newer Meetily than 0.4.1, so report any schema differences
 
 ### Phase 2 — Extract goals with Claude  `effort: xhigh — ask the owner to switch before starting`
 - [ ] `models.py`: pydantic `Project` → `Goal` → `Subgoal`. Goals and subgoals each have: title, owner, due_date (date | None), due_text (original wording, e.g. "by our next meeting"), status (enum not_started/in_progress/blocked/done), notes, source_meeting_id, source_meeting_date, source_quote
