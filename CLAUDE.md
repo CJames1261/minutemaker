@@ -32,6 +32,11 @@ Everything minutemaker tracks has three levels, and every screen and output uses
   - **Goal** — e.g. "Fix the login bug found in testing", owner, due date, status
     - **Subgoal** — the smaller steps under a goal, e.g. "Reproduce the bug", "Write the fix", "Test on staging", each with its own owner, due date and status
 
+Extra fields that feed the leadership view:
+- **Visibility** on every project, goal and subgoal: `private` (default) or `shared`. Only `shared` items ever leave the owner's machine (Sheet or dashboard). One-on-one meetings can include personal or sensitive topics, so nothing is shared until the owner marks it.
+- **This-week summary** per project: one plain-English sentence written from the latest meeting ("Login bug fix is in testing; on track for Thursday."). The owner can edit it before publishing.
+- **Needs attention** items: blockers or decisions waiting on someone above the owner ("Waiting on budget approval for the new server"), each tied to a project.
+
 A goal's progress is the share of its subgoals that are done (or its own status if it has none). A project's progress rolls up from its goals.
 
 **Relative deadlines.** Meetings often set dates like "by our next meeting" or "by end of next week". These are real commitments, not guesses, so they get a date — but only by a stated rule:
@@ -88,6 +93,7 @@ Verified against Meetily commit `2166bc6` (Nov 2026). **Meetily can change its s
 9. **Merging is idempotent.** Re-running on the same meeting must not create duplicate goals. Match goals on a stable key (project + normalized goal text), update changed fields, and record history (old due date → new due date) instead of overwriting silently.
 
 ### Privacy
+- **Private by default.** Anything not marked `shared` must never appear in the Google Sheet or the dashboard. Tests must prove private items are filtered out of both.
 - **The stakeholder dashboard contains company goals and dates. Never publish it anywhere public** — not GitHub Pages on this public repo, not a public gist or site. Generated dashboards go in a gitignored `output/` folder. Only document hosting options that keep it inside the company (internal web server, SharePoint/Google Drive file shared with specific people, or GitHub Pages from a separate *private* repo on a plan that supports it), and ask the owner before setting any of them up.
 10. Sending notes to the Claude API sends them to Anthropic. The README must say so plainly, and the Ollama option must be documented for users whose company doesn't allow it.
 11. Send the LLM only what it needs (summary + typed notes for one meeting) — never the whole database.
@@ -128,6 +134,7 @@ Do not start writing code for that phase until the owner confirms. When an xhigh
 ### Phase 2 — Extract goals with Claude  `effort: xhigh — ask the owner to switch before starting`
 - [ ] `models.py`: pydantic `Project` → `Goal` → `Subgoal`. Goals and subgoals each have: title, owner, due_date (date | None), due_text (original wording, e.g. "by our next meeting"), status (enum not_started/in_progress/blocked/done), notes, source_meeting_id, source_meeting_date, source_quote
 - [ ] `extract.py`: prompt that returns JSON only, groups everything by project → goal → subgoal, forbids guessing dates/owners, captures relative deadlines as `due_text`, and handles updates ("move the date to X", "that's done", "add a step to test it")
+- [ ] Extraction also drafts each project's this-week summary and any needs-attention items; all extracted items start as `private`
 - [ ] `dates.py`: resolve `due_text` to `due_date` using the meeting date and the `meeting_days` schedule from config (see "Relative deadlines"); unit tests for "by our next meeting", "by Friday", "end of next week", and vague phrases staying `null`
 - [ ] Model and provider come from config (`anthropic` default, `ollama` optional)
 - [ ] `minutemaker extract <meeting_id>` prints a plain-English **meeting recap** for review, grouped by project, e.g.:
@@ -143,11 +150,13 @@ Do not start writing code for that phase until the owner confirms. When an xhigh
 ### Phase 3 — Local goal store  `effort: xhigh — ask the owner to switch before starting`
 - [ ] `store.py`: load/save `goals.json` as projects → goals → subgoals; idempotent merge with change history at every level (a subgoal added in a later meeting attaches to its existing goal, not a duplicate)
 - [ ] `minutemaker sync` = process all meetings not yet processed (track processed meeting ids)
+- [ ] `minutemaker review`: a simple interactive walk-through of new/changed items where the owner marks each one shared or private, edits the this-week summaries, and confirms needs-attention items. Remembers choices so already-reviewed items aren't asked again.
 - [ ] Store each meeting's recap (which goals/subgoals were set or changed in that meeting) so the dashboard can show "what was decided in each meeting"
 - [ ] Tests: re-running the same meeting creates no duplicates; date changes are recorded in history; subgoals merge under the right goal
 
 ### Phase 4 — Publish to Google Sheets  `effort: high`
 - [ ] `publish/sheets.py`: service-account auth; one "Goals" tab (Project, Goal, Subgoal, Owner, Due date, Due (as said), Status, Last updated, Source meeting — goal rows have an empty Subgoal column, subgoal rows sit directly under their goal) and one "History" tab
+- [ ] Only `shared` items are published; the dry-run diff says how many private items were held back
 - [ ] `minutemaker publish` shows a dry-run diff; `--apply` writes
 - [ ] Highlight overdue items (due date past and status not done) with conditional formatting
 - [ ] Tests mock `gspread`
@@ -173,18 +182,56 @@ Goal: a simple page that **non-technical** stakeholders and leaders can open in 
   - A summary strip across the top: number of projects, goals due this week, late goals, goals done this month.
   - **All projects** as tiles: project name, one-line status in plain words ("On track", "1 goal late"), a progress bar ("4 of 7 goals done"), and the project's next deadline ("Next: Fix login bug · Thu Dec 17").
   - **Upcoming deadlines** across all projects: a short list of the next ~10 goal deadlines in date order (late ones first, marked ⚠), each showing date, goal, and project name. Clicking one opens that project with the goal expanded.
+  - **Needs leadership attention** box, shown only when there are items, placed directly under the summary strip so it's the first thing leaders read. Each item names the project and what's needed.
+  - Each project tile also shows its **this-week summary** line under the status.
   - Optional single search box.
 - [ ] **Project page — the details** (click a project tile or a deadline): the project's goals as a simple list, each showing title, owner, due date in plain words with the original phrase where relevant ("Thu Dec 17 · by our next meeting"), status, and "2 of 3 steps done". Click a goal to expand its **subgoals** as a checklist (✔ done, ○ to do) with their owners and dates. Click "Where did this come from?" to see the meeting date and supporting quote.
 - [ ] **Recent meetings** (link on home page): one entry per meeting, newest first, with a short recap of what was decided — new goals, new subgoals, moved dates (old → new), things marked done. Each item links to its project.
 - [ ] Goals and subgoals with no date show "No date set" — never a guessed date.
+- [ ] **Freshness and change cues**: a "Updated from the meeting on Thu, Dec 17" line in the header; "New" and "Date moved" badges on items changed since the previous dashboard build (badges expire after one build, so they don't pile up).
+- [ ] **One-page PDF**: a "Download one-pager" button that uses the browser's print-to-PDF with a print stylesheet laid out for a single landscape page (summary strip, needs-attention box, project tiles, next deadlines).
+
+**Visual design (sleek, calm, executive-friendly):**
+
+*Layout*
+- Max content width ~1200px, centered, generous whitespace. Use an 8px spacing scale (8/16/24/32/48) everywhere — no arbitrary margins.
+- Landing page order, top to bottom: header → summary strip → needs-attention box (if any) → project tiles → upcoming deadlines. Most important information first; never make leaders scroll to find a problem.
+- Project tiles in a responsive grid (3 across on desktop, 2 on tablet, 1 on phone), equal height, sorted so projects with late items come first, then by next deadline.
+- Project page: a header card (project name, status, this-week summary, progress), then the goal list. Goals sorted: late → due soon → in progress → not started → done (done items collapsed under "Show 4 completed goals").
+
+*Typography*
+- System font stack only (`system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`) — fast, native-looking, and no external fonts.
+- Clear hierarchy with few sizes: page title 28px semibold, section titles 18px semibold, body 15–16px, secondary text 13px in a muted gray. Line height 1.5. Use tabular numbers for dates and counts so they line up.
+- Sentence case for all labels ("Upcoming deadlines", not "UPCOMING DEADLINES").
+
+*Color*
+- Neutral base: white/very light gray background, white cards with a 1px light border and a very soft shadow, rounded corners (10–12px).
+- Color is reserved for meaning. One accent color for links and progress bars (configurable brand color), plus four status colors used consistently everywhere: green = on track/done, amber = due soon, red = late, gray = not started/no date. Blocked uses red with the ⛔ icon and the word "Blocked".
+- Status colors must meet WCAG AA contrast for text; use tinted backgrounds (e.g. pale red pill with dark red text) rather than saturated blocks.
+- Support dark mode automatically via `prefers-color-scheme`, with the same meaning-colors adjusted for contrast.
+
+*Data visualization (keep it minimal)*
+- Progress bars: thin (6–8px), rounded, accent color on a light gray track, always with the label beside them ("4 of 7 goals done"). No percentages without the counts.
+- Summary strip: 4 big numbers with small labels underneath ("3 late goals"). A number turns its status color only when it signals a problem (late > 0).
+- Upcoming deadlines: a clean list grouped under small date headings ("This week", "Next week", "Later"), not a chart. Relative wording next to the date ("Thu, Dec 17 · in 2 days" / "Late by 3 days").
+- No pie charts, 3D, gauges, or decorative charts. If a visual doesn't answer "what's on track, what's late, what's next?", leave it out.
+
+*Interaction*
+- Whole tiles and rows are clickable, with a subtle hover lift and a visible keyboard focus ring.
+- Expanding a goal reveals its subgoals with a short (150ms) ease; respect `prefers-reduced-motion`.
+- Use the URL hash for screens (`#project/customer-portal`) so the browser back button works and leaders can bookmark or link a project.
+- Friendly empty states: "Nothing needs your attention right now ✓", "No deadlines in the next two weeks".
+
+*Branding*
+- `config.toml` options: dashboard title, company name, logo file (embedded into the HTML as base64 so it stays one file), and accent color. Sensible defaults so it looks finished with no setup.
 
 **Build:**
 - [ ] `minutemaker dashboard` renders `output/dashboard.html` from `goals.json` with a `jinja2` template in `src/minutemaker/dashboard/`; `--open` opens it in the default browser. Navigation between screens happens inside the single file (simple vanilla JS, no frameworks).
 - [ ] Self-contained: all CSS and JS inline, no network requests, opens from a file share or email attachment
 - [ ] Readable on a laptop and a phone; good color contrast; clean print layout (a project page prints as a one-pager)
 - [ ] Optional `minutemaker sync --dashboard` regenerates the dashboard after syncing (never publishes anything externally on its own)
-- [ ] Tests: renders with fixture data; empty state ("No projects yet — run minutemaker sync"); goal with subgoals; goal without subgoals; no-date items; late calculation; relative-date display; output contains no `<script src=` or external URLs
-- [ ] Show the owner a screenshot (fake data) before finishing and ask whether it's simple enough for leadership
+- [ ] Tests: renders with fixture data; private items never appear in the output; empty state ("No projects yet — run minutemaker sync"); goal with subgoals; goal without subgoals; no-date items; late calculation; relative-date display; output contains no `<script src=` or external URLs
+- [ ] Show the owner screenshots (fake data) of the landing page and a project page — desktop, phone and dark mode — before finishing, and ask whether it's simple enough for leadership
 - [ ] README section: how to generate the dashboard, screenshots using fake data only, and safe ways to share it inside the company (see the Privacy guardrail)
 
 ## Commands (PowerShell)
