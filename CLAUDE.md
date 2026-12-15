@@ -12,7 +12,7 @@ The owner has two recurring weekly meetings with their manager where they set pl
 Meetily (records + summarizes locally)
         │  reads its local SQLite database (read-only)
         ▼
-minutemaker extract   → Claude (Haiku) pulls out projects, goals, owners, due dates, status
+minutemaker extract   → local Ollama model (default) or Claude API pulls out projects, goals, owners, due dates, status
         │
         ▼
 goals.json (local source of truth, merged across meetings)
@@ -52,7 +52,10 @@ The repo is **public and meant for other people to download and use**, so everyt
 - **Python 3.11+**, packaged with `pyproject.toml` (installable with `pip install -e .`)
 - **CLI:** `typer` — entry point `minutemaker`
 - **Meetily access:** Python's built-in `sqlite3`, opened **read-only** (`file:...?mode=ro` URI)
-- **LLM:** `anthropic` SDK. Default model `claude-haiku-5-5`; configurable (e.g. `claude-sonnet-5-5`). Optional local backend via Ollama for users who can't send notes to a cloud API.
+- **LLM — two first-class providers behind one interface (`llm.py`):**
+  - **`ollama` (default):** local models through Ollama's HTTP API (`http://localhost:11434`, configurable), using the `ollama` Python package. Everything stays on the user's machine. This is a **hard requirement**: every feature (extraction, this-week summaries, needs-attention items) must work end-to-end with a local Ollama model and no internet or API key.
+  - **`anthropic` (optional):** `anthropic` SDK, model `claude-haiku-5-5` by default (configurable, e.g. `claude-sonnet-5-5`), for users who prefer a cloud model and are allowed to send notes out.
+  - Provider, model name and endpoint come from `config.toml`. Never hard-code a provider or model.
 - **Validation:** `pydantic` models for every LLM output
 - **Google Sheets:** `gspread` + `google-auth` with a service account
 - **Config:** `config.toml` for settings, `.env` for secrets (`python-dotenv`)
@@ -92,10 +95,17 @@ Verified against Meetily commit `2166bc6` (Nov 2026). **Meetily can change its s
 8. **Publishing is dry-run by default.** `minutemaker publish` shows a diff (added / changed / removed rows) and only writes to Google Sheets with `--apply`. Never auto-publish from a scheduled job unless the owner explicitly configures it.
 9. **Merging is idempotent.** Re-running on the same meeting must not create duplicate goals. Match goals on a stable key (project + normalized goal text), update changed fields, and record history (old due date → new due date) instead of overwriting silently.
 
+### Local-first (Ollama)
+- Ollama is the default provider. A fresh install with only Meetily + Ollama + Python must run `sync`, `review`, `publish` and `dashboard` with **no API key and no cloud calls** (Google Sheets publishing is the only optional network step).
+- Use Ollama's structured outputs (pass the pydantic model's JSON schema as `format`) so local models return valid JSON, and keep temperature at 0 for extraction. The same pydantic validation and retry-once rule applies to both providers.
+- Local models are smaller: keep prompts short and explicit, send one meeting at a time, and if a meeting summary is long, process it in sections and merge the results.
+- Don't assume which models are installed. Read them with `ollama list` (or the `/api/tags` endpoint), let the user set the model in `config.toml`, and give a clear error if Ollama isn't running or the model isn't pulled (e.g. "Ollama isn't running — start it, then run `ollama pull <model>`"). Ask the owner which local model to use as the documented default after testing a few on the fake fixture meetings.
+- Tests run without Ollama or the internet (mock the client), plus an optional integration test marked `@pytest.mark.ollama` that runs only when Ollama is reachable.
+
 ### Privacy
 - **Private by default.** Anything not marked `shared` must never appear in the Google Sheet or the dashboard. Tests must prove private items are filtered out of both.
 - **The stakeholder dashboard contains company goals and dates. Never publish it anywhere public** — not GitHub Pages on this public repo, not a public gist or site. Generated dashboards go in a gitignored `output/` folder. Only document hosting options that keep it inside the company (internal web server, SharePoint/Google Drive file shared with specific people, or GitHub Pages from a separate *private* repo on a plan that supports it), and ask the owner before setting any of them up.
-10. Sending notes to the Claude API sends them to Anthropic. The README must say so plainly, and the Ollama option must be documented for users whose company doesn't allow it.
+10. With the default Ollama provider, notes never leave the machine. If the user switches to the `anthropic` provider, notes are sent to Anthropic — the README and the CLI (on first use) must say so plainly.
 11. Send the LLM only what it needs (summary + typed notes for one meeting) — never the whole database.
 
 ### Code and repo hygiene
@@ -136,7 +146,8 @@ Do not start writing code for that phase until the owner confirms. When an xhigh
 - [ ] `extract.py`: prompt that returns JSON only, groups everything by project → goal → subgoal, forbids guessing dates/owners, captures relative deadlines as `due_text`, and handles updates ("move the date to X", "that's done", "add a step to test it")
 - [ ] Extraction also drafts each project's this-week summary and any needs-attention items; all extracted items start as `private`
 - [ ] `dates.py`: resolve `due_text` to `due_date` using the meeting date and the `meeting_days` schedule from config (see "Relative deadlines"); unit tests for "by our next meeting", "by Friday", "end of next week", and vague phrases staying `null`
-- [ ] Model and provider come from config (`anthropic` default, `ollama` optional)
+- [ ] `llm.py`: one interface with `OllamaProvider` (default) and `AnthropicProvider`; provider/model/endpoint from config; health check with friendly errors; structured JSON output on both
+- [ ] Tune the prompt so a local Ollama model gets the fixture meetings right (dates, subgoals, no invented owners) — not just Claude
 - [ ] `minutemaker extract <meeting_id>` prints a plain-English **meeting recap** for review, grouped by project, e.g.:
   ```
   Customer portal
@@ -162,7 +173,7 @@ Do not start writing code for that phase until the owner confirms. When an xhigh
 - [ ] Tests mock `gspread`
 
 ### Phase 5 — Docs and release  `effort: high`
-- [ ] README: what it does, privacy note, prerequisites (Meetily, Python, Anthropic API key or Ollama, Google service account), step-by-step setup for Windows and macOS, how to share the Sheet with leadership, optional Looker Studio dashboard, tested Meetily version
+- [ ] README: what it does, privacy note, prerequisites (Meetily, Python, Ollama with a pulled model — or optionally an Anthropic API key — and a Google service account only if publishing to Sheets), how to set Meetily itself to summarize with Ollama, step-by-step setup for Windows and macOS, how to share the Sheet with leadership, optional Looker Studio dashboard, tested Meetily version
 - [ ] Example screenshots use fake data only
 - [ ] Tag `v0.1.0`
 
