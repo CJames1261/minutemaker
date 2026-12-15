@@ -24,6 +24,22 @@ minutemaker publish   → Google Sheet  → (optional) Looker Studio dashboard
 minutemaker dashboard → stakeholder dashboard (single self-contained HTML page) for leadership
 ```
 
+### How work is organized (the data model)
+
+Everything minutemaker tracks has three levels, and every screen and output uses them:
+
+- **Project** — e.g. "Customer portal"
+  - **Goal** — e.g. "Fix the login bug found in testing", owner, due date, status
+    - **Subgoal** — the smaller steps under a goal, e.g. "Reproduce the bug", "Write the fix", "Test on staging", each with its own owner, due date and status
+
+A goal's progress is the share of its subgoals that are done (or its own status if it has none). A project's progress rolls up from its goals.
+
+**Relative deadlines.** Meetings often set dates like "by our next meeting" or "by end of next week". These are real commitments, not guesses, so they get a date — but only by a stated rule:
+- The owner's meeting schedule lives in `config.toml` (e.g. `meeting_days = ["Tuesday", "Thursday"]`). "By our next meeting" resolves to the next scheduled meeting after the meeting where it was said.
+- Plain relative phrases ("by Friday", "end of next week") resolve from the meeting date.
+- Always keep the original wording in `due_text` (e.g. "by our next meeting") and show it next to the date, so readers can see where the date came from.
+- If a phrase is vague ("soon", "when we can") or no schedule is configured, `due_date` stays `null` and `due_text` keeps the words.
+
 The repo is **public and meant for other people to download and use**, so everything must be configurable, documented, and free of the owner's personal data.
 
 ## Tech stack (decided — don't swap without asking)
@@ -65,7 +81,7 @@ Verified against Meetily commit `2166bc6` (Nov 2026). **Meetily can change its s
 4. **No secrets in the repo.** API keys and Google service-account JSON live in `.env` / a path referenced from `.env`, both gitignored. Keep `.env.example` up to date with every variable (placeholder values only). Before every commit, check `git diff --cached` for keys, tokens, emails, and file paths containing a username.
 
 ### Accuracy (leadership will see this)
-5. **Never invent dates, owners, or goals.** If the notes don't state a due date, the field is `null` — not a guessed date. The extraction prompt must say this explicitly, and tests must cover it.
+5. **Never invent dates, owners, or goals.** If the notes don't state a due date, the field is `null` — not a guessed date. Relative deadlines ("by our next meeting") are resolved only by the rules in "Relative deadlines" above, with the original wording kept in `due_text`. The extraction prompt must say this explicitly, and tests must cover it.
 6. **Every extracted item keeps its source**: meeting id, meeting date, and a short supporting quote from the notes, so the owner can check it.
 7. **Validate all LLM output** with pydantic. On invalid output, retry once, then fail loudly with a clear message. Never publish partially parsed data.
 8. **Publishing is dry-run by default.** `minutemaker publish` shows a diff (added / changed / removed rows) and only writes to Google Sheets with `--apply`. Never auto-publish from a scheduled job unless the owner explicitly configures it.
@@ -89,7 +105,7 @@ Work one phase at a time. Each phase ends with passing tests and a commit. Check
 
 ### Reasoning effort per phase (must follow)
 
-Each phase below is tagged with the reasoning effort it needs. Phases 0, 1, 4 and 5 run at **high**. Phases 2 and 3 need **xhigh**: they cover the extraction prompt and the merge logic, where subtle bugs would put wrong dates or duplicates in front of leadership.
+Each phase below is tagged with the reasoning effort it needs. Phases 0, 1, 4, 5 and 6 run at **high**. Phases 2 and 3 need **xhigh**: they cover the extraction prompt and the merge logic, where subtle bugs would put wrong dates or duplicates in front of leadership.
 
 **Before starting any phase tagged xhigh**, stop and ask the owner to switch effort first, for example:
 
@@ -110,19 +126,28 @@ Do not start writing code for that phase until the owner confirms. When an xhigh
 - [ ] Fixture DB builder in `tests/fixtures/` mirroring the schema above with fake meetings; tests for reading, missing summary, and missing DB
 
 ### Phase 2 — Extract goals with Claude  `effort: xhigh — ask the owner to switch before starting`
-- [ ] `models.py`: pydantic `Goal` (project, goal, owner, due_date: date | None, status: enum not_started/in_progress/blocked/done, notes, source_meeting_id, source_meeting_date, source_quote)
-- [ ] `extract.py`: prompt that returns JSON only, forbids guessing dates/owners, and handles "move the date to X" updates
+- [ ] `models.py`: pydantic `Project` → `Goal` → `Subgoal`. Goals and subgoals each have: title, owner, due_date (date | None), due_text (original wording, e.g. "by our next meeting"), status (enum not_started/in_progress/blocked/done), notes, source_meeting_id, source_meeting_date, source_quote
+- [ ] `extract.py`: prompt that returns JSON only, groups everything by project → goal → subgoal, forbids guessing dates/owners, captures relative deadlines as `due_text`, and handles updates ("move the date to X", "that's done", "add a step to test it")
+- [ ] `dates.py`: resolve `due_text` to `due_date` using the meeting date and the `meeting_days` schedule from config (see "Relative deadlines"); unit tests for "by our next meeting", "by Friday", "end of next week", and vague phrases staying `null`
 - [ ] Model and provider come from config (`anthropic` default, `ollama` optional)
-- [ ] `minutemaker extract <meeting_id>` prints the extracted goals for review
-- [ ] Tests mock the LLM client; include cases with no dates, changed dates, and invalid JSON
+- [ ] `minutemaker extract <meeting_id>` prints a plain-English **meeting recap** for review, grouped by project, e.g.:
+  ```
+  Customer portal
+    • Fix the login bug found in testing — due Thu Dec 17 (by our next meeting) — In progress
+        ◦ Reproduce the bug — done
+        ◦ Write the fix — due Thu Dec 17
+        ◦ Test on staging — no date set
+  ```
+- [ ] Tests mock the LLM client; include cases with no dates, relative dates, changed dates, subgoals added to an existing goal, and invalid JSON
 
 ### Phase 3 — Local goal store  `effort: xhigh — ask the owner to switch before starting`
-- [ ] `store.py`: load/save `goals.json`; idempotent merge with change history
+- [ ] `store.py`: load/save `goals.json` as projects → goals → subgoals; idempotent merge with change history at every level (a subgoal added in a later meeting attaches to its existing goal, not a duplicate)
 - [ ] `minutemaker sync` = process all meetings not yet processed (track processed meeting ids)
-- [ ] Tests: re-running the same meeting creates no duplicates; date changes are recorded in history
+- [ ] Store each meeting's recap (which goals/subgoals were set or changed in that meeting) so the dashboard can show "what was decided in each meeting"
+- [ ] Tests: re-running the same meeting creates no duplicates; date changes are recorded in history; subgoals merge under the right goal
 
 ### Phase 4 — Publish to Google Sheets  `effort: high`
-- [ ] `publish/sheets.py`: service-account auth; one "Goals" tab (Project, Goal, Owner, Due date, Status, Last updated, Source meeting) and one "History" tab
+- [ ] `publish/sheets.py`: service-account auth; one "Goals" tab (Project, Goal, Subgoal, Owner, Due date, Due (as said), Status, Last updated, Source meeting — goal rows have an empty Subgoal column, subgoal rows sit directly under their goal) and one "History" tab
 - [ ] `minutemaker publish` shows a dry-run diff; `--apply` writes
 - [ ] Highlight overdue items (due date past and status not done) with conditional formatting
 - [ ] Tests mock `gspread`
@@ -134,19 +159,28 @@ Do not start writing code for that phase until the owner confirms. When an xhigh
 
 ### Phase 6 — Stakeholder dashboard (GUI for leadership)  `effort: high`
 
-Goal: a real visual interface that stakeholders and leaders can open in a browser — no Python, no spreadsheet skills, no login to the owner's tools. It reads `goals.json` (the same data that feeds the Google Sheet) and works offline as a single file.
+Goal: a simple page that **non-technical** stakeholders and leaders can open in a browser and understand in seconds — what's happening on each project, what's due, and what's late. No training, no jargon, no logins, no Python. It reads `goals.json` and works offline as a single file.
 
-- [ ] `minutemaker dashboard` renders `output/dashboard.html` from `goals.json` with a `jinja2` template in `src/minutemaker/dashboard/`; `--open` opens it in the default browser
+**Design rules (simplicity comes first):**
+- Plain English everywhere: "Due Thursday, Dec 17", "Late by 3 days", "2 of 3 steps done". Never show ids, JSON, field names, or technical terms.
+- Two levels of navigation, no more: **all projects → one project**. Everything else is click-to-expand on that page.
+- Big, obvious click targets; a visible "← All projects" back link; works with mouse, touch, and keyboard.
+- Status always shown with words and an icon as well as color (On track ✓, Due soon ⏰, Late ⚠, Done ✔, Blocked ⛔).
+- If a feature makes the page harder to understand, leave it out.
+
+**Screens:**
+- [ ] **Home — All projects**: one tile per project showing its name, a one-line status ("On track", "1 goal late"), a progress bar ("4 of 7 goals done"), and the next upcoming deadline. A small summary strip at the top: projects, goals due this week, late goals. Optional single search box.
+- [ ] **Project page** (click a tile): the project's goals as a simple list, each showing title, owner, due date in plain words with the original phrase where relevant ("Thu Dec 17 · by our next meeting"), status, and "2 of 3 steps done". Click a goal to expand its **subgoals** as a checklist (✔ done, ○ to do) with their owners and dates. Click "Where did this come from?" to see the meeting date and supporting quote.
+- [ ] **Recent meetings** (link on home page): one entry per meeting, newest first, with a short recap of what was decided — new goals, new subgoals, moved dates (old → new), things marked done. Each item links to its project.
+- [ ] Goals and subgoals with no date show "No date set" — never a guessed date.
+
+**Build:**
+- [ ] `minutemaker dashboard` renders `output/dashboard.html` from `goals.json` with a `jinja2` template in `src/minutemaker/dashboard/`; `--open` opens it in the default browser. Navigation between screens happens inside the single file (simple vanilla JS, no frameworks).
 - [ ] Self-contained: all CSS and JS inline, no network requests, opens from a file share or email attachment
-- [ ] Header: project name (configurable title), "last updated" timestamp, and counts — total goals, on track, due in the next 14 days, overdue, done
-- [ ] **Project cards**: one card per project with its goals, owner, due date, status badge, and a progress bar (share of goals done)
-- [ ] **Timeline view**: goals plotted by due date with a "today" marker; overdue items in red; goals with no due date listed separately as "No date set" (never placed on a guessed date)
-- [ ] **Filters and search**: by project, owner, status, and date range; text search across goals
-- [ ] **What changed**: a panel listing changes since the previous dashboard run (new goals, moved dates with old → new, status changes), built from the store's history
-- [ ] Each goal shows its source meeting date and supporting quote on click/expand, so leaders can see where a commitment came from
-- [ ] Accessible and printable: readable on a laptop and a phone, keyboard navigable, sufficient color contrast (don't rely on color alone for status), and a clean print/PDF layout for leaders who want a one-pager
-- [ ] Optional `minutemaker sync --dashboard` regenerates the dashboard after syncing (still never publishes anything externally on its own)
-- [ ] Tests: renders with the fixture data; empty state (no goals yet); goals with no due date; overdue calculation; the output contains no `<script src=` or external URLs
+- [ ] Readable on a laptop and a phone; good color contrast; clean print layout (a project page prints as a one-pager)
+- [ ] Optional `minutemaker sync --dashboard` regenerates the dashboard after syncing (never publishes anything externally on its own)
+- [ ] Tests: renders with fixture data; empty state ("No projects yet — run minutemaker sync"); goal with subgoals; goal without subgoals; no-date items; late calculation; relative-date display; output contains no `<script src=` or external URLs
+- [ ] Show the owner a screenshot (fake data) before finishing and ask whether it's simple enough for leadership
 - [ ] README section: how to generate the dashboard, screenshots using fake data only, and safe ways to share it inside the company (see the Privacy guardrail)
 
 ## Commands (PowerShell)
