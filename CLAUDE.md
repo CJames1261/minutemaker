@@ -82,37 +82,47 @@ Verified against Meetily commit `2166bc6` (Nov 2026). **Meetily can change its s
 
 Work one phase at a time. Each phase ends with passing tests and a commit. Check items off here as they're done.
 
-### Phase 0 — Scaffold
+### Reasoning effort per phase (must follow)
+
+Each phase below is tagged with the reasoning effort it needs. Phases 0, 1, 4 and 5 run at **high**. Phases 2 and 3 need **xhigh**: they cover the extraction prompt and the merge logic, where subtle bugs would put wrong dates or duplicates in front of leadership.
+
+**Before starting any phase tagged xhigh**, stop and ask the owner to switch effort first, for example:
+
+> Phase 2 needs xhigh reasoning. Please type `/effort`, choose **xhigh**, and then tell me to continue.
+
+Do not start writing code for that phase until the owner confirms. When an xhigh phase is finished, remind the owner they can switch back to **high** with `/effort` for the next phase.
+
+### Phase 0 — Scaffold  `effort: high`
 - [ ] `pyproject.toml` (name `minutemaker`, Python ≥3.11, deps above, `minutemaker` console script)
 - [ ] Package layout: `src/minutemaker/` with `cli.py`, `config.py`, `meetily.py`, `extract.py`, `models.py`, `store.py`, `publish/sheets.py`
 - [ ] `LICENSE` (MIT, owner's name), `.gitignore` (Python, `.env`, `*.sqlite`, `*.db`, `goals.json`, `credentials/`), `.env.example`, `config.example.toml`
 - [ ] `ruff` + `pytest` configured; `minutemaker --help` runs
 
-### Phase 1 — Read Meetily (read-only)
+### Phase 1 — Read Meetily (read-only)  `effort: high`
 - [ ] `config.py`: load `config.toml` + `.env`; resolve the Meetily DB path (config → OS default → clear error)
 - [ ] `meetily.py`: read-only connection; `list_meetings(since=...)`; `get_meeting_content(meeting_id)` returning title, date, summary, typed notes
 - [ ] `minutemaker meetings list` and `minutemaker meetings show <id>` commands
 - [ ] Fixture DB builder in `tests/fixtures/` mirroring the schema above with fake meetings; tests for reading, missing summary, and missing DB
 
-### Phase 2 — Extract goals with Claude
+### Phase 2 — Extract goals with Claude  `effort: xhigh — ask the owner to switch before starting`
 - [ ] `models.py`: pydantic `Goal` (project, goal, owner, due_date: date | None, status: enum not_started/in_progress/blocked/done, notes, source_meeting_id, source_meeting_date, source_quote)
 - [ ] `extract.py`: prompt that returns JSON only, forbids guessing dates/owners, and handles "move the date to X" updates
 - [ ] Model and provider come from config (`anthropic` default, `ollama` optional)
 - [ ] `minutemaker extract <meeting_id>` prints the extracted goals for review
 - [ ] Tests mock the LLM client; include cases with no dates, changed dates, and invalid JSON
 
-### Phase 3 — Local goal store
+### Phase 3 — Local goal store  `effort: xhigh — ask the owner to switch before starting`
 - [ ] `store.py`: load/save `goals.json`; idempotent merge with change history
 - [ ] `minutemaker sync` = process all meetings not yet processed (track processed meeting ids)
 - [ ] Tests: re-running the same meeting creates no duplicates; date changes are recorded in history
 
-### Phase 4 — Publish to Google Sheets
+### Phase 4 — Publish to Google Sheets  `effort: high`
 - [ ] `publish/sheets.py`: service-account auth; one "Goals" tab (Project, Goal, Owner, Due date, Status, Last updated, Source meeting) and one "History" tab
 - [ ] `minutemaker publish` shows a dry-run diff; `--apply` writes
 - [ ] Highlight overdue items (due date past and status not done) with conditional formatting
 - [ ] Tests mock `gspread`
 
-### Phase 5 — Docs and release
+### Phase 5 — Docs and release  `effort: high`
 - [ ] README: what it does, privacy note, prerequisites (Meetily, Python, Anthropic API key or Ollama, Google service account), step-by-step setup for Windows and macOS, how to share the Sheet with leadership, optional Looker Studio dashboard, tested Meetily version
 - [ ] Example screenshots use fake data only
 - [ ] Tag `v0.1.0`
