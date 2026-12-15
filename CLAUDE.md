@@ -163,14 +163,18 @@ Goal: a simple page that **non-technical** stakeholders and leaders can open in 
 
 **Design rules (simplicity comes first):**
 - Plain English everywhere: "Due Thursday, Dec 17", "Late by 3 days", "2 of 3 steps done". Never show ids, JSON, field names, or technical terms.
-- Two levels of navigation, no more: **all projects → one project**. Everything else is click-to-expand on that page.
+- Two levels of navigation, no more: **landing page (all projects) → one project**. Everything else is click-to-expand on that page.
 - Big, obvious click targets; a visible "← All projects" back link; works with mouse, touch, and keyboard.
 - Status always shown with words and an icon as well as color (On track ✓, Due soon ⏰, Late ⚠, Done ✔, Blocked ⛔).
 - If a feature makes the page harder to understand, leave it out.
 
 **Screens:**
-- [ ] **Home — All projects**: one tile per project showing its name, a one-line status ("On track", "1 goal late"), a progress bar ("4 of 7 goals done"), and the next upcoming deadline. A small summary strip at the top: projects, goals due this week, late goals. Optional single search box.
-- [ ] **Project page** (click a tile): the project's goals as a simple list, each showing title, owner, due date in plain words with the original phrase where relevant ("Thu Dec 17 · by our next meeting"), status, and "2 of 3 steps done". Click a goal to expand its **subgoals** as a checklist (✔ done, ○ to do) with their owners and dates. Click "Where did this come from?" to see the meeting date and supporting quote.
+- [ ] **Landing page — the big picture** (the first thing anyone sees). Everything at a high level, on one screen, no scrolling needed for a typical 5–10 projects:
+  - A summary strip across the top: number of projects, goals due this week, late goals, goals done this month.
+  - **All projects** as tiles: project name, one-line status in plain words ("On track", "1 goal late"), a progress bar ("4 of 7 goals done"), and the project's next deadline ("Next: Fix login bug · Thu Dec 17").
+  - **Upcoming deadlines** across all projects: a short list of the next ~10 goal deadlines in date order (late ones first, marked ⚠), each showing date, goal, and project name. Clicking one opens that project with the goal expanded.
+  - Optional single search box.
+- [ ] **Project page — the details** (click a project tile or a deadline): the project's goals as a simple list, each showing title, owner, due date in plain words with the original phrase where relevant ("Thu Dec 17 · by our next meeting"), status, and "2 of 3 steps done". Click a goal to expand its **subgoals** as a checklist (✔ done, ○ to do) with their owners and dates. Click "Where did this come from?" to see the meeting date and supporting quote.
 - [ ] **Recent meetings** (link on home page): one entry per meeting, newest first, with a short recap of what was decided — new goals, new subgoals, moved dates (old → new), things marked done. Each item links to its project.
 - [ ] Goals and subgoals with no date show "No date set" — never a guessed date.
 
